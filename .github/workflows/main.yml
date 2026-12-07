@@ -1,0 +1,84 @@
+name: Build Coffee
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar PPSSPP com todos os submodulos
+        run: |
+          git clone --recurse-submodules --depth 1 https://github.com/hrydgard/ppsspp.git src
+
+      - name: Aplicar visual Coffee
+        working-directory: src
+        run: |
+          cat > assets/themes/coffee.ini << 'EOF'
+          [Coffee]
+          Name = "Coffee"
+          BackgroundColor = "#3A2418FF"
+          ScrollbarColor = "#E3C5A5C0"
+          ItemStyleFg = "#FFF3E0FF"
+          ItemStyleBg = "#2B1A1280"
+          ItemFocusedStyleFg = "#2B1A12FF"
+          ItemFocusedStyleBg = "#E3C5A5FF"
+          ItemDownStyleFg = "#FFFFFFFF"
+          ItemDownStyleBg = "#A8602FFF"
+          ItemDisabledStyleFg = "#E3C5A580"
+          ItemDisabledStyleBg = "#2B1A1255"
+          HeaderStyleFg = "#C68B59FF"
+          HeaderStyleBg = "#00000000"
+          CollapsibleHeaderStyleFg = "#E3C5A5FF"
+          CollapsibleHeaderStyleBg = "#2B1A1299"
+          InfoStyleFg = "#FFF3E0FF"
+          InfoStyleBg = "#00000000"
+          TooltipStyleFg = "#FFF3E0FF"
+          TooltipStyleBg = "#2B1A12E0"
+          PopupStyleFg = "#FFF3E0FF"
+          PopupStyleBg = "#4A2C1DFF"
+          PopupTitleStyleFg = "#C68B59FF"
+          PopupTitleStyleBg = "#00000000"
+          PopupSliderColor = "#E3C5A5FF"
+          PopupSliderFocusedColor = "#C68B59FF"
+          EOF
+          sed -i 's|ConfigSetting("ThemeName", SETTING(g_Config, sThemeName), "Default"|ConfigSetting("ThemeName", SETTING(g_Config, sThemeName), "Coffee"|' Core/Config.cpp
+          sed -i 's|\*app_nice_name = "PPSSPP";|*app_nice_name = "Coffee";|' UI/NativeApp.cpp
+          for f in assets/lang/en_US.ini assets/lang/pt_BR.ini; do
+            sed -i -E 's/^(About PPSSPP\.\.\. = &)(Sobre o|About) PPSSPP/\1\2 Coffee/; s/^(About PPSSPP = )(Sobre o|About) PPSSPP/\1\2 Coffee/' "$f"
+          done
+          python3 - << 'PY'
+          p = 'UI/MiscScreens.cpp'
+          s = open(p, encoding='utf-8').read()
+          old = 'System_GetPropertyBool(SYSPROP_APP_GOLD) ? "PPSSPP Gold" : "PPSSPP",'
+          new = '"Coffee", "", "PSP emulator for Xbox 360", "Based on PPSSPP (GPLv2) - www.ppsspp.org",'
+          print("credits patched:", old in s)
+          open(p, 'w', encoding='utf-8').write(s.replace(old, new, 1))
+          PY
+          grep -n "Coffee" Core/Config.cpp UI/NativeApp.cpp UI/MiscScreens.cpp
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libsdl2-dev libgl1-mesa-dev libglu1-mesa-dev libfontconfig1-dev libcurl4-openssl-dev
+
+      - name: Compilar
+        working-directory: src
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j$(nproc)
+
+      - name: Empacotar
+        working-directory: src/build
+        run: |
+          mkdir -p ../../coffee-linux
+          cp PPSSPPSDL ../../coffee-linux/Coffee
+          cp -r assets ../../coffee-linux/ 2>/dev/null || cp -r ../assets ../../coffee-linux/assets
+          tar -czf ../../coffee-linux.tar.gz -C ../.. coffee-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Coffee-Linux
+          path: coffee-linux.tar.gz
